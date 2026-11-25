@@ -1,12 +1,54 @@
-from aiogram.types import InlineKeyboardMarkup, InlineKeyboardButton, ReplyKeyboardMarkup, KeyboardButton
+from aiogram.types import (
+    InlineKeyboardMarkup,
+    InlineKeyboardButton,
+    ReplyKeyboardMarkup,
+    KeyboardButton,
+    ReplyKeyboardRemove,
+)
 from app.database import get_categories, get_products, get_admin_products
 
+# === ID кастомных эмодзи (tg-emoji) ===
+EMOJI_HELLO = "5345827101910016551"       # приветствие
+EMOJI_SUCCESS = "5348568648254529148"     # успех / подтверждение
+EMOJI_CATALOG = "5348473175426508545"     # каталог
+EMOJI_PROFILE = "5348085180965888383"     # профиль
+EMOJI_WALLET = "5348042428861427522"      # баланс / пополнение
+EMOJI_PURCHASES = "5346047231868842344"   # покупки
+EMOJI_WARN = "5348518573230833874"        # предупреждение
+
+
+def tg_emoji(emoji_id: str, fallback: str) -> str:
+    """Кастомный эмодзи для текста сообщения (нужен parse_mode="HTML")."""
+    return f'<tg-emoji emoji-id="{emoji_id}">{fallback}</tg-emoji>'
+
+
+def inline_button(text, callback_data, icon_custom_emoji_id=None):
+    """Inline-кнопка с кастомным эмодзи-иконкой (Bot API: icon_custom_emoji_id)."""
+    kwargs = {"text": text, "callback_data": callback_data}
+    if icon_custom_emoji_id:
+        kwargs["icon_custom_emoji_id"] = icon_custom_emoji_id
+    return InlineKeyboardButton(**kwargs)
+
+
 def main_kb():
-    return ReplyKeyboardMarkup(keyboard=[
-        [KeyboardButton(text="🛍 Каталог"), KeyboardButton(text="👤 Профиль")],
-        [KeyboardButton(text="💰 Пополнить"), KeyboardButton(text="🆘 Поддержка")],
-        [KeyboardButton(text="📦 Мои покупки")]
-    ], resize_keyboard=True)
+    """Главное меню — кнопки в диалоге (inline), с кастомными эмодзи."""
+    return InlineKeyboardMarkup(inline_keyboard=[
+        [
+            inline_button("Каталог", "menu_catalog", EMOJI_CATALOG),
+            inline_button("Профиль", "menu_profile", EMOJI_PROFILE),
+        ],
+        [
+            inline_button("Пополнить", "menu_topup", EMOJI_WALLET),
+            inline_button("Поддержка", "menu_support"),
+        ],
+        [inline_button("Мои покупки", "menu_purchases", EMOJI_PURCHASES)],
+    ])
+
+
+def remove_kb():
+    """Убирает старую reply-клавиатуру под полем ввода."""
+    return ReplyKeyboardRemove()
+
 
 def admin_kb():
     return ReplyKeyboardMarkup(keyboard=[
@@ -17,12 +59,12 @@ def admin_kb():
 
 def privacy_kb():
     return InlineKeyboardMarkup(inline_keyboard=[
-        [InlineKeyboardButton(text="✅ Я согласен с политикой", callback_data="accept_privacy")]
+        [inline_button("Я согласен с политикой", "accept_privacy", EMOJI_SUCCESS)]
     ])
 
 def payment_kb(invoice_id):
     return InlineKeyboardMarkup(inline_keyboard=[
-        [InlineKeyboardButton(text="✅ Я оплатил", callback_data=f"check_pay_{invoice_id}")]
+        [inline_button("Я оплатил", f"check_pay_{invoice_id}", EMOJI_SUCCESS)]
     ])
 
 # === АДМИН КАТЕГОРИИ ===
@@ -56,6 +98,8 @@ def client_categories_kb():
     for cat in categories:
         if get_products(cat[0]): 
             kb.inline_keyboard.append([InlineKeyboardButton(text=f"📁 {cat[1]}", callback_data=f"user_cat_{cat[0]}")])
+    if kb.inline_keyboard:
+        kb.inline_keyboard.append([InlineKeyboardButton(text="🏠 В меню", callback_data="menu_back")])
     return kb
 
 def client_products_kb(category_id):

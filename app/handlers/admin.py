@@ -6,7 +6,8 @@ from aiogram.fsm.context import FSMContext
 from aiogram.types import InlineKeyboardMarkup, InlineKeyboardButton
 
 from app.states import AdminStates
-from app.keyboards import admin_kb, main_kb, admin_categories_kb, admin_category_view_kb
+from app.keyboards import admin_kb, admin_categories_kb, admin_category_view_kb
+from app.ui import send_main_menu
 from app.database import (
     get_user, update_balance, add_product, get_tickets, 
     reply_ticket, get_all_users, get_db, add_category, delete_category, delete_product
@@ -322,4 +323,4 @@ async def reply_ticket_send(message: types.Message, state: FSMContext):
 @router.message(F.text == "🔙 Выйти из админки", StateFilter("*"))
 async def exit_admin(message: types.Message, state: FSMContext):
     await state.clear()
-    await message.answer("Главное меню:", reply_markup=main_kb())
+    await send_main_menu(message)

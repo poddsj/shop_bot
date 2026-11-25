@@ -30,6 +30,19 @@ def init_db():
         id INTEGER PRIMARY KEY AUTOINCREMENT, category_id INTEGER, name TEXT, description TEXT, price REAL, 
         photo_id TEXT, file_id TEXT, file_type TEXT, stock INTEGER DEFAULT 0
     )""")
+    # Older installations used a products table without categories/delivery
+    # columns; add them so the fixed column order used by the handlers works.
+    product_columns = {row[1] for row in c.execute("PRAGMA table_info(products)").fetchall()}
+    if "category_id" not in product_columns:
+        c.execute("ALTER TABLE products ADD COLUMN category_id INTEGER")
+    if "photo_id" not in product_columns:
+        c.execute("ALTER TABLE products ADD COLUMN photo_id TEXT")
+        if "photo_url" in product_columns:
+            c.execute("UPDATE products SET photo_id = photo_url")
+    if "file_id" not in product_columns:
+        c.execute("ALTER TABLE products ADD COLUMN file_id TEXT")
+    if "file_type" not in product_columns:
+        c.execute("ALTER TABLE products ADD COLUMN file_type TEXT")
     c.execute("""CREATE TABLE IF NOT EXISTS purchases (
         id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER, product_id INTEGER, 
         product_name TEXT, price REAL, purchased_at TEXT,
@@ -47,6 +60,11 @@ def init_db():
         id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER, invoice_id TEXT, 
         client_invoice_id TEXT, amount REAL, status TEXT DEFAULT 'pending', created_at TEXT
     )""")
+    # Older installations stored payments without client_invoice_id.
+    payment_columns = {row[1] for row in c.execute("PRAGMA table_info(payments)").fetchall()}
+    if "client_invoice_id" not in payment_columns:
+        c.execute("ALTER TABLE payments ADD COLUMN client_invoice_id TEXT")
+
     # Enforce uniqueness for new invoices, but keep old databases with historical
     # duplicates usable; settlement also handles identical legacy duplicates safely.
     try:
@@ -92,7 +110,7 @@ def agree_to_privacy(user_id):
 def get_user(user_id):
     conn = get_db()
     c = conn.cursor()
-    c.execute("SELECT * FROM users WHERE user_id = ?", (user_id,))
+    c.execute("SELECT user_id, username, balance, registered_at, agreed_to_privacy FROM users WHERE user_id = ?", (user_id,))
     row = c.fetchone()
     conn.close()
     return row
@@ -129,13 +147,18 @@ def delete_category(category_id):
     conn.close()
 
 # ================= ТОВАРЫ =================
+# Explicit column lists keep positional indexes stable: migrated databases hold
+# ALTER TABLE columns in a different order than a freshly created schema.
+PRODUCT_COLUMNS = "id, category_id, name, description, price, photo_id, file_id, file_type, stock"
+
+
 def get_products(category_id=None):
     conn = get_db()
     c = conn.cursor()
     if category_id:
-        c.execute("SELECT * FROM products WHERE category_id = ? AND stock > 0", (category_id,))
+        c.execute(f"SELECT {PRODUCT_COLUMNS} FROM products WHERE category_id = ? AND stock > 0", (category_id,))
     else:
-        c.execute("SELECT * FROM products WHERE stock > 0")
+        c.execute(f"SELECT {PRODUCT_COLUMNS} FROM products WHERE stock > 0")
     rows = c.fetchall()
     conn.close()
     return rows
@@ -143,7 +166,7 @@ def get_products(category_id=None):
 def get_admin_products(category_id):
     conn = get_db()
     c = conn.cursor()
-    c.execute("SELECT * FROM products WHERE category_id = ?", (category_id,))
+    c.execute(f"SELECT {PRODUCT_COLUMNS} FROM products WHERE category_id = ?", (category_id,))
     rows = c.fetchall()
     conn.close()
     return rows
@@ -167,7 +190,7 @@ def delete_product(product_id):
 def get_purchases(user_id):
     conn = get_db()
     c = conn.cursor()
-    c.execute("SELECT * FROM purchases WHERE user_id = ? ORDER BY id DESC", (user_id,))
+    c.execute("SELECT id, user_id, product_id, product_name, price, purchased_at, delivery_status FROM purchases WHERE user_id = ? ORDER BY id DESC", (user_id,))
     rows = c.fetchall()
     conn.close()
     return rows
@@ -178,7 +201,7 @@ def purchase_product(user_id, product_id):
     try:
         conn.execute("BEGIN IMMEDIATE")
         c = conn.cursor()
-        c.execute("SELECT * FROM products WHERE id = ?", (product_id,))
+        c.execute(f"SELECT {PRODUCT_COLUMNS} FROM products WHERE id = ?", (product_id,))
         product = c.fetchone()
         if not product or product[8] is None or product[8] <= 0:
             conn.rollback()
@@ -267,7 +290,8 @@ def create_ticket(user_id, message):
 def get_tickets(status='open'):
     conn = get_db()
     c = conn.cursor()
-    c.execute("SELECT * FROM tickets WHERE status = ? ORDER BY id DESC", (status,))
+    # tickets has never been altered, but keep the column list explicit anyway.
+    c.execute("SELECT id, user_id, message, status, admin_reply, created_at FROM tickets WHERE status = ? ORDER BY id DESC", (status,))
     rows = c.fetchall()
     conn.close()
     return rows
@@ -309,7 +333,7 @@ def create_payment(user_id, invoice_id, client_invoice_id, amount):
 def get_payment(invoice_id):
     conn = get_db()
     c = conn.cursor()
-    c.execute("SELECT * FROM payments WHERE invoice_id = ? ORDER BY id DESC LIMIT 1", (str(invoice_id),))
+    c.execute("SELECT id, user_id, invoice_id, client_invoice_id, amount, status, created_at FROM payments WHERE invoice_id = ? ORDER BY id DESC LIMIT 1", (str(invoice_id),))
     row = c.fetchone()
     conn.close()
     return row
