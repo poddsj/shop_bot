@@ -10,8 +10,10 @@ from aiogram.types import InlineKeyboardMarkup, InlineKeyboardButton
 
 from app.states import UserStates
 from app.keyboards import (
-    main_kb, payment_kb, client_categories_kb, client_products_kb, privacy_kb,
-    tg_emoji, EMOJI_PROFILE, EMOJI_WALLET, EMOJI_PURCHASES, EMOJI_WARN,
+    main_kb, back_to_menu_kb, payment_kb, client_categories_kb, client_products_kb,
+    privacy_kb, inline_button, tg_emoji, EMOJI_PROFILE, EMOJI_WALLET, EMOJI_PURCHASES,
+    EMOJI_WARN, EMOJI_CATALOG, EMOJI_SUCCESS, EMOJI_SEARCH, EMOJI_MENU, EMOJI_SUPPORT,
+    EMOJI_TICKETS, EMOJI_DELETE,
 )
 from app.database import (
     register_user, get_user, get_purchases, get_products,
@@ -57,48 +59,56 @@ async def _show(event, text, keyboard):
 async def _render_catalog(event, state):
     await state.clear()
     kb = client_categories_kb()
-    text = "🛍 Выберите категорию:" if kb.inline_keyboard else "Каталог пуст. Загляните позже!"
-    await _show(event, text, kb if kb.inline_keyboard else main_kb())
+    if kb.inline_keyboard:
+        text = f'{tg_emoji(EMOJI_CATALOG, "🛍")} Выберите категорию:'
+        await _show(event, text, kb)
+    else:
+        text = f'{tg_emoji(EMOJI_WARN, "⚠️")} Каталог пуст. Загляните позже!'
+        await _show(event, text, back_to_menu_kb())
 
 
 async def _render_profile(event, state):
     await state.clear()
     user = get_user(event.from_user.id)
     purchases = get_purchases(event.from_user.id)
-    history = "\n".join([f"• {p[3]} — {p[4]}$ ({p[5][:10]})" for p in purchases[:10]]) or "Покупок пока нет"
+    history = "\n".join(
+        [f"• {html.escape(str(p[3]))} — {p[4]}$ ({p[5][:10]})" for p in purchases[:10]]
+    ) or "Покупок пока нет"
     username = f"@{user[1]}" if user[1] and user[1] != "unknown" else "не указан"
     text = (
         f'{tg_emoji(EMOJI_PROFILE, "👤")} Ваш профиль:\n\n'
         f"ID: {user[0]}\n"
-        f"Username: {username}\n"
+        f"Username: {html.escape(str(username))}\n"
         f'{tg_emoji(EMOJI_WALLET, "💰")} Баланс: {user[2]:.2f} $\n\n'
         f'{tg_emoji(EMOJI_PURCHASES, "📦")} Последние покупки:\n{history}'
     )
-    await _show(event, text, main_kb())
+    await _show(event, text, back_to_menu_kb())
 
 
 async def _render_purchases(event, state):
     await state.clear()
     purchases = get_purchases(event.from_user.id)
     if not purchases:
-        text = "📦 У вас пока нет покупок."
+        text = f'{tg_emoji(EMOJI_PURCHASES, "📦")} У вас пока нет покупок.'
     else:
-        text = "📦 История покупок:\n\n" + "\n".join(
-            [f"• {p[3]} — {p[4]}$ ({p[5][:16]})" for p in purchases]
+        text = f'{tg_emoji(EMOJI_PURCHASES, "📦")} История покупок:\n\n' + "\n".join(
+            [f"• {html.escape(str(p[3]))} — {p[4]}$ ({p[5][:16]})" for p in purchases]
         )
-    await _show(event, text, main_kb())
+    await _show(event, text, back_to_menu_kb())
 
 
 async def _prompt_topup(event, state):
     await state.clear()
     await state.set_state(UserStates.waiting_topup_amount)
-    await _show(event, "💰 Введите сумму пополнения в USD (минимум 1$):", main_kb())
+    text = f'{tg_emoji(EMOJI_WALLET, "💰")} Введите сумму пополнения в USD (минимум 1$):'
+    await _show(event, text, back_to_menu_kb())
 
 
 async def _prompt_support(event, state):
     await state.clear()
     await state.set_state(UserStates.waiting_support)
-    await _show(event, "🆘 Опишите вашу проблему — админ ответит вам в этом чате:", main_kb())
+    text = f'{tg_emoji(EMOJI_SUPPORT, "🆘")} Опишите вашу проблему — админ ответит вам в этом чате:'
+    await _show(event, text, back_to_menu_kb())
 
 
 async def _render_main_menu(event, state):
@@ -128,7 +138,7 @@ async def process_privacy_accept(callback: types.CallbackQuery, state: FSMContex
     agree_to_privacy(callback.from_user.id)
     await show_screen(
         callback,
-        tg_emoji("5348568648254529148", "✅") + " Спасибо! Вы успешно зарегистрированы.\n\n" + WELCOME_TEXT,
+        tg_emoji(EMOJI_SUCCESS, "✅") + " Спасибо! Вы успешно зарегистрированы.\n\n" + WELCOME_TEXT,
         main_kb(),
     )
 
@@ -163,17 +173,17 @@ async def menu_back(callback: types.CallbackQuery, state: FSMContext):
     await _render_main_menu(callback, state)
 
 # === Те же экраны, но с текстовых кнопок (совместимость) ===
-@router.message(F.text == "👤 Профиль", StateFilter("*"))
+@router.message(F.text.in_({"👤 Профиль", "Профиль"}), StateFilter("*"))
 async def profile(message: types.Message, state: FSMContext):
     if await _require_privacy(message):
         await _render_profile(message, state)
 
-@router.message(F.text == "📦 Мои покупки", StateFilter("*"))
+@router.message(F.text.in_({"📦 Мои покупки", "Мои покупки"}), StateFilter("*"))
 async def my_purchases(message: types.Message, state: FSMContext):
     if await _require_privacy(message):
         await _render_purchases(message, state)
 
-@router.message(F.text == "🛍 Каталог", StateFilter("*"))
+@router.message(F.text.in_({"🛍 Каталог", "Каталог"}), StateFilter("*"))
 async def catalog(message: types.Message, state: FSMContext):
     if await _require_privacy(message):
         await _render_catalog(message, state)
@@ -190,10 +200,11 @@ async def user_open_category(callback: types.CallbackQuery):
         return
     kb = client_products_kb(cat_id)
     await callback.answer()
+    text = f'{tg_emoji(EMOJI_CATALOG, "🛍")} Выберите товар:'
     try:
-        await callback.message.edit_text("🛍 Выберите товар:", reply_markup=kb)
+        await callback.message.edit_text(text, parse_mode="HTML", reply_markup=kb)
     except TelegramBadRequest:
-        await callback.message.answer("🛍 Выберите товар:", reply_markup=kb)
+        await callback.message.answer(text, parse_mode="HTML", reply_markup=kb)
 
 @router.callback_query(F.data == "user_back_cats")
 async def user_back_categories(callback: types.CallbackQuery):
@@ -201,10 +212,12 @@ async def user_back_categories(callback: types.CallbackQuery):
         return
     kb = client_categories_kb()
     await callback.answer()
+    text = f'{tg_emoji(EMOJI_CATALOG, "🛍")} Выберите категорию:'
+    if not kb.inline_keyboard:
+        text = f'{tg_emoji(EMOJI_WARN, "⚠️")} Каталог пуст. Загляните позже!'
+        kb = back_to_menu_kb()
     try:
-        await callback.message.edit_text(
-            "🛍 Выберите категорию:", reply_markup=kb if kb.inline_keyboard else main_kb()
-        )
+        await callback.message.edit_text(text, parse_mode="HTML", reply_markup=kb)
     except TelegramBadRequest:
         pass
 
@@ -229,14 +242,15 @@ async def view_product(callback: types.CallbackQuery):
 
     # Индексы: 0-id, 1-cat_id, 2-name, 3-desc, 4-price, 5-photo, 6-file, 7-type, 8-stock
     text = (
-        f"📦 <b>{html.escape(str(product[2]))}</b>\n\n"
+        f'{tg_emoji(EMOJI_PURCHASES, "📦")} <b>{html.escape(str(product[2]))}</b>\n\n'
         f"{html.escape(str(product[3] or ''))}\n\n"
-        f"💰 Цена: {product[4]:.2f}$\n📊 В наличии: {product[8]} шт."
+        f'{tg_emoji(EMOJI_WALLET, "💰")} Цена: {product[4]:.2f}$\n'
+        f'{tg_emoji(EMOJI_SEARCH, "📊")} В наличии: {product[8]} шт.'
     )
     kb = InlineKeyboardMarkup(inline_keyboard=[
-        [InlineKeyboardButton(text="✅ Купить", callback_data=f"confirm_buy_{product_id}")],
-        [InlineKeyboardButton(text="🔙 К категориям", callback_data="user_back_cats")],
-        [InlineKeyboardButton(text="❌ Отмена", callback_data="cancel_view")],
+        [inline_button("Купить", f"confirm_buy_{product_id}", EMOJI_SUCCESS)],
+        [inline_button("К категориям", "user_back_cats", EMOJI_CATALOG)],
+        [inline_button("Вернуться в меню", "menu_back", EMOJI_MENU)],
     ])
 
     await callback.answer()
@@ -297,12 +311,24 @@ async def confirm_buy(callback: types.CallbackQuery):
     try:
         if not bot:
             raise RuntimeError("Bot instance is not initialised")
+        caption = (
+            f'{tg_emoji(EMOJI_SUCCESS, "✅")} Спасибо за покупку!\n'
+            f'{tg_emoji(EMOJI_PURCHASES, "📦")} Товар: {html.escape(str(product[2]))}'
+        )
         if product[7] == "document":
-            await bot.send_document(callback.from_user.id, document=product[6], caption=f"✅ Спасибо за покупку!\nТовар: {product[2]}")
+            await bot.send_document(
+                callback.from_user.id, document=product[6], caption=caption, parse_mode="HTML"
+            )
         elif product[7] == "video":
-            await bot.send_video(callback.from_user.id, video=product[6], caption=f"✅ Спасибо за покупку!\nТовар: {product[2]}")
+            await bot.send_video(
+                callback.from_user.id, video=product[6], caption=caption, parse_mode="HTML"
+            )
         elif product[7] == "text":
-            await bot.send_message(callback.from_user.id, f"✅ Спасибо за покупку!\n\nТовар: {product[2]}\n\nВаш товар:\n{product[6]}")
+            await bot.send_message(
+                callback.from_user.id,
+                f'{caption}\n\nВаш товар:\n{html.escape(str(product[6]))}',
+                parse_mode="HTML",
+            )
         else:
             raise ValueError(f"Unsupported product type: {product[7]}")
     except Exception:
@@ -327,7 +353,7 @@ async def confirm_buy(callback: types.CallbackQuery):
     except Exception:
         logging.exception("Could not return menu to user %s", callback.from_user.id)
 
-@router.message(F.text == "💰 Пополнить", StateFilter("*"))
+@router.message(F.text.in_({"💰 Пополнить", "Пополнить"}), StateFilter("*"))
 async def topup(message: types.Message, state: FSMContext):
     if await _require_privacy(message):
         await _prompt_topup(message, state)
@@ -345,24 +371,33 @@ async def process_topup(message: types.Message, state: FSMContext):
         return
         
     await state.clear()
-    wait_msg = await message.answer("⏳ Создаем счет для оплаты...")
+    wait_msg = await message.answer(
+        f'{tg_emoji(EMOJI_WALLET, "⏳")} Создаем счет для оплаты...', parse_mode="HTML"
+    )
     
     invoice_id, client_inv_id, link = await create_xrocket_invoice(amount, message.from_user.id)
     
     if not invoice_id or not link:
-        await wait_msg.edit_text("❌ Ошибка создания счёта. Попробуйте позже.")
+        await wait_msg.edit_text(
+            f'{tg_emoji(EMOJI_DELETE, "❌")} Ошибка создания счёта. Попробуйте позже.',
+            parse_mode="HTML",
+        )
         return
         
     try:
         create_payment(message.from_user.id, invoice_id, client_inv_id, amount)
     except Exception:
         logging.exception("Failed to save xRocket invoice %s", invoice_id)
-        await wait_msg.edit_text("❌ Не удалось зарегистрировать счёт. Не оплачивайте его; повторите попытку позже.")
+        await wait_msg.edit_text(
+            f'{tg_emoji(EMOJI_DELETE, "❌")} Не удалось зарегистрировать счёт. '
+            f"Не оплачивайте его; повторите попытку позже.",
+            parse_mode="HTML",
+        )
         return
     
     await wait_msg.edit_text(
-        f"💰 Счёт на {amount:.2f}$ создан!\n\n"
-        f"👉 <a href='{html.escape(str(link), quote=True)}'>Оплатить по ссылке</a>\n\n"
+        f"{tg_emoji(EMOJI_WALLET, '💰')} Счёт на {amount:.2f}$ создан!\n\n"
+        f"{tg_emoji(EMOJI_SEARCH, '👉')} <a href='{html.escape(str(link), quote=True)}'>Оплатить по ссылке</a>\n\n"
         f"После оплаты нажмите кнопку ниже (или подождите 1-2 минуты).",
         parse_mode="HTML",
         reply_markup=payment_kb(invoice_id)
@@ -383,11 +418,17 @@ async def manual_check_payment(callback: types.CallbackQuery):
     
     payment = get_payment(invoice_id)
     if not payment or payment[1] != callback.from_user.id:
-        await callback.message.answer("❌ Платёж не найден.", reply_markup=main_kb())
+        await callback.message.answer(
+            f'{tg_emoji(EMOJI_DELETE, "❌")} Платёж не найден.', parse_mode="HTML",
+            reply_markup=main_kb(),
+        )
         return
-        
+
     if payment[5] == "paid": 
-        await callback.message.answer("✅ Этот платёж уже был зачислен ранее!", reply_markup=main_kb())
+        await callback.message.answer(
+            f'{tg_emoji(EMOJI_SUCCESS, "✅")} Этот платёж уже был зачислен ранее!',
+            parse_mode="HTML", reply_markup=main_kb(),
+        )
         return
 
     client_inv_id = payment[3]
@@ -406,7 +447,9 @@ async def manual_check_payment(callback: types.CallbackQuery):
             user = get_user(user_id)
             balance = user[2] if user else 0
             await callback.message.answer(
-                f"✅ Оплата подтверждена! Баланс пополнен на {amount:.2f}$.\nТекущий баланс: {balance:.2f}$",
+                f'{tg_emoji(EMOJI_SUCCESS, "✅")} Оплата подтверждена! Баланс пополнен на {amount:.2f}$.\n'
+                f"Текущий баланс: {balance:.2f}$",
+                parse_mode="HTML",
                 reply_markup=main_kb()
             )
             try:
@@ -417,7 +460,9 @@ async def manual_check_payment(callback: types.CallbackQuery):
             await callback.answer("Платёж уже обработан", show_alert=True)
     else:
         await callback.message.answer(
-            f"❌ Оплата пока не найдена.\nСтатус от xRocket: <code>{html.escape(str(status))}</code>\nID инвойса: <code>{html.escape(str(invoice_id))}</code>\n\n"
+            f'{tg_emoji(EMOJI_WARN, "⚠️")} Оплата пока не найдена.\n'
+            f"Статус от xRocket: <code>{html.escape(str(status))}</code>\n"
+            f"ID инвойса: <code>{html.escape(str(invoice_id))}</code>\n\n"
             f"Если вы точно оплатили, подождите 1-2 минуты и нажмите кнопку ещё раз.",
             parse_mode="HTML",
             reply_markup=main_kb(),
@@ -436,19 +481,29 @@ async def poll_payment(invoice_id, client_inv_id, user_id, amount):
                 if bot and user:
                     await bot.send_message(
                         settled_user_id,
-                        f"✅ Баланс пополнен на {settled_amount:.2f}$!\nТекущий баланс: {user[2]:.2f}$",
+                        f'{tg_emoji(EMOJI_SUCCESS, "✅")} Баланс пополнен на {settled_amount:.2f}$!\n'
+                        f"Текущий баланс: {user[2]:.2f}$",
+                        parse_mode="HTML",
                     )
             return
-            
+
         elif status in ("expired", "cancelled"):
             if bot:
-                await bot.send_message(user_id, "❌ Время ожидания оплаты истекло. Создайте новый счёт.")
+                await bot.send_message(
+                    user_id,
+                    f'{tg_emoji(EMOJI_WARN, "⚠️")} Время ожидания оплаты истекло. Создайте новый счёт.',
+                    parse_mode="HTML",
+                )
             return
-            
-    if bot:
-        await bot.send_message(user_id, "⏰ Время ожидания оплаты истекло. Если вы оплатили — обратитесь в поддержку.")
 
-@router.message(F.text == "🆘 Поддержка", StateFilter("*"))
+    if bot:
+        await bot.send_message(
+            user_id,
+            f'{tg_emoji(EMOJI_WARN, "⚠️")} Время ожидания оплаты истекло. Если вы оплатили — обратитесь в поддержку.',
+            parse_mode="HTML",
+        )
+
+@router.message(F.text.in_({"🆘 Поддержка", "Поддержка"}), StateFilter("*"))
 async def support(message: types.Message, state: FSMContext):
     if await _require_privacy(message):
         await _prompt_support(message, state)
@@ -457,10 +512,18 @@ async def support(message: types.Message, state: FSMContext):
 async def process_support(message: types.Message, state: FSMContext):
     create_ticket(message.from_user.id, message.text or "")
     await state.clear()
-    await message.answer("✅ Обращение отправлено! Админ ответит вам здесь.", reply_markup=main_kb())
+    await message.answer(
+        f'{tg_emoji(EMOJI_SUCCESS, "✅")} Обращение отправлено! Админ ответит вам здесь.',
+        parse_mode="HTML",
+        reply_markup=main_kb(),
+    )
     if bot:
         for admin_id in ADMIN_IDS:
             try:
-                await bot.send_message(admin_id, f"🎫 Новый тикет от @{message.from_user.username or message.from_user.id}:\n\n{message.text}")
+                await bot.send_message(
+                    admin_id,
+                    f'{tg_emoji(EMOJI_TICKETS, "🎫")} Новый тикет от @{html.escape(str(message.from_user.username or message.from_user.id))}:\n\n{html.escape(str(message.text or ""))}',
+                    parse_mode="HTML",
+                )
             except Exception:
                 logging.exception("Failed to notify admin %s about a new ticket", admin_id)

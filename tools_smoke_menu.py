@@ -5,7 +5,9 @@ from unittest.mock import AsyncMock, MagicMock
 from aiogram.exceptions import TelegramBadRequest
 from aiogram.methods import SendMessage
 
-from app.keyboards import main_kb, remove_kb, privacy_kb, payment_kb
+from app.keyboards import (
+    main_kb, remove_kb, privacy_kb, payment_kb, back_to_menu_kb, admin_kb,
+)
 from app.ui import send_main_menu, WELCOME_TEXT
 
 
@@ -60,12 +62,41 @@ async def check_send_main_menu_fallback():
     print("fallback ok")
 
 
+def check_back_to_menu_kb():
+    """Экран раздела: ровно одна кнопка «Вернуться в меню» с icon_custom_emoji_id."""
+    payload = back_to_menu_kb().model_dump(exclude_none=True)
+    rows = payload["inline_keyboard"]
+    print("back_to_menu_kb:", rows)
+    assert len(rows) == 1 and len(rows[0]) == 1, "должна быть ровно одна кнопка"
+    button = rows[0][0]
+    assert button["callback_data"] == "menu_back"
+    assert button["text"] == "Вернуться в меню"
+    assert button.get("icon_custom_emoji_id")
+    assert "<tg-emoji" not in button["text"], "в тексте кнопки не должно быть HTML"
+
+
+def check_admin_kb_is_plain_text():
+    """Reply-клавиатура не разбирает HTML — в подписях не должно быть tg-emoji."""
+    payload = admin_kb().model_dump(exclude_none=True)
+    labels = [b["text"] for row in payload["keyboard"] for b in row]
+    print("admin_kb labels:", labels)
+    for label in labels:
+        assert "<tg-emoji" not in label, f"HTML в reply-кнопке: {label}"
+
+
+def check_welcome_text_has_no_menu_word():
+    print("WELCOME_TEXT:", WELCOME_TEXT)
+    assert "Меню:" not in WELCOME_TEXT
+    assert "<tg-emoji" in WELCOME_TEXT
+
+
 async def main():
     check_request_serialization()
     await check_send_main_menu_removes_reply_kb()
     await check_send_main_menu_fallback()
-    print("\nWELCOME_TEXT:")
-    print(WELCOME_TEXT)
+    check_back_to_menu_kb()
+    check_admin_kb_is_plain_text()
+    check_welcome_text_has_no_menu_word()
     print("\nprivacy_kb:", privacy_kb().model_dump(exclude_none=True))
     print("payment_kb:", payment_kb(42).model_dump(exclude_none=True))
 

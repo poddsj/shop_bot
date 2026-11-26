@@ -32,26 +32,25 @@ async def send_main_menu(message: types.Message, text: str = WELCOME_TEXT):
     try:
         await sent.edit_reply_markup(reply_markup=main_kb())
     except TelegramBadRequest:
+        # Подпись-заглушка без слова «Меню», чтобы гость не увидел лишний текст.
         logging.exception("Не удалось прикрепить inline-меню")
-        await message.answer("Меню:", reply_markup=main_kb())
+        await message.answer(
+            "Выберите раздел:", parse_mode="HTML", reply_markup=main_kb()
+        )
     return sent
 
 
-async def show_screen(callback: types.CallbackQuery, text: str, keyboard):
+async def show_screen(callback: types.CallbackQuery, text: str, keyboard=None):
     """Заменяет текущее меню-сообщение новым экраном."""
     await callback.answer()
+    kwargs = {
+        "text": text,
+        "parse_mode": "HTML",
+        "reply_markup": keyboard,
+        "disable_web_page_preview": True,
+    }
     try:
-        await callback.message.edit_text(
-            text,
-            parse_mode="HTML",
-            reply_markup=keyboard,
-            disable_web_page_preview=True,
-        )
+        await callback.message.edit_text(**kwargs)
     except TelegramBadRequest:
         # Сообщение нельзя отредактировать (например, это фото) — шлём новое.
-        await callback.message.answer(
-            text,
-            parse_mode="HTML",
-            reply_markup=keyboard,
-            disable_web_page_preview=True,
-        )
+        await callback.message.answer(**kwargs)

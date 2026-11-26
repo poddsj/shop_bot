@@ -11,6 +11,7 @@ from aiogram.fsm.storage.memory import MemoryStorage
 from app.config import BOT_TOKEN, ADMIN_IDS, DB_PATH
 from app.database import init_db
 from app.handlers import user, admin
+from app.keyboards import tg_emoji, EMOJI_SEARCH, EMOJI_DELETE
 
 # Импортируем модули, чтобы передать в них экземпляр бота
 import app.handlers.user as user_module
@@ -43,11 +44,15 @@ async def main():
                 source.backup(backup)
             await message.answer_document(
                 FSInputFile(backup_path, filename="shop-backup.db"),
-                caption="📁 Согласованная резервная копия базы магазина",
+                caption=f'{tg_emoji(EMOJI_SEARCH, "📁")} Согласованная резервная копия базы магазина',
+                parse_mode="HTML",
             )
         except Exception:
             logging.exception("Failed to create/send database backup")
-            await message.answer("❌ Не удалось создать или отправить резервную копию базы.")
+            await message.answer(
+                f'{tg_emoji(EMOJI_DELETE, "❌")} Не удалось создать или отправить резервную копию базы.',
+                parse_mode="HTML",
+            )
         finally:
             if backup_path and os.path.exists(backup_path):
                 try:

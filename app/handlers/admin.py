@@ -1,12 +1,20 @@
 import asyncio
+import html
+import logging
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from aiogram import Router, types, F
 from aiogram.filters import Command, StateFilter
 from aiogram.fsm.context import FSMContext
-from aiogram.types import InlineKeyboardMarkup, InlineKeyboardButton
+from aiogram.types import InlineKeyboardMarkup
 
 from app.states import AdminStates
-from app.keyboards import admin_kb, admin_categories_kb, admin_category_view_kb
+from app.keyboards import (
+    admin_kb, admin_categories_kb, admin_category_view_kb, inline_button, tg_emoji,
+    EMOJI_CATEGORIES, EMOJI_SUCCESS, EMOJI_WALLET, EMOJI_TICKETS, EMOJI_WARN,
+    EMOJI_SOUND, EMOJI_SEARCH, EMOJI_DELETE,
+    BTN_ADMIN_CATALOG, BTN_ADMIN_BALANCE, BTN_ADMIN_BROADCAST, BTN_ADMIN_TICKETS,
+    BTN_ADMIN_EXIT,
+)
 from app.ui import send_main_menu
 from app.database import (
     get_user, update_balance, add_product, get_tickets, 
@@ -23,21 +31,31 @@ bot = None
 @router.message(Command("admin"))
 async def admin_panel(message: types.Message, state: FSMContext):
     if message.from_user.id not in ADMIN_IDS:
-        await message.answer("⛔ Доступ запрещён.")
+        await message.answer(
+            f'{tg_emoji(EMOJI_WARN, "⛔")} Доступ запрещён.', parse_mode="HTML"
+        )
         return
     await state.clear()
-    await message.answer("🔧 Админ-панель:", reply_markup=admin_kb())
+    await message.answer(
+        f'{tg_emoji(EMOJI_SEARCH, "🔧")} Админ-панель:', parse_mode="HTML", reply_markup=admin_kb()
+    )
 
 # ========== ПРОСМОТР КАТАЛОГА (КАТЕГОРИИ) ==========
-@router.message(F.text == "📂 Просмотр каталога", StateFilter("*"))
+@router.message(F.text == BTN_ADMIN_CATALOG, StateFilter("*"))
 async def admin_catalog_view(message: types.Message, state: FSMContext):
     if message.from_user.id not in ADMIN_IDS: return
     await state.clear()
-    await message.answer("📂 Управление категориями:", reply_markup=admin_categories_kb())
+    await message.answer(
+        f'{tg_emoji(EMOJI_CATEGORIES, "📂")} Управление категориями:', parse_mode="HTML",
+        reply_markup=admin_categories_kb(),
+    )
 
 @router.callback_query(F.data == "admin_back_cats")
 async def admin_back_to_cats(callback: types.CallbackQuery):
-    await callback.message.edit_text("📂 Управление категориями:", reply_markup=admin_categories_kb())
+    await callback.message.edit_text(
+        f'{tg_emoji(EMOJI_CATEGORIES, "📂")} Управление категориями:', parse_mode="HTML",
+        reply_markup=admin_categories_kb(),
+    )
 
 @router.callback_query(F.data == "admin_add_cat")
 async def admin_add_category_prompt(callback: types.CallbackQuery, state: FSMContext):
@@ -46,10 +64,17 @@ async def admin_add_category_prompt(callback: types.CallbackQuery, state: FSMCon
 
 @router.message(AdminStates.waiting_category_name)
 async def admin_add_category_save(message: types.Message, state: FSMContext):
+    name = html.escape(message.text or "")
     add_category(message.text)
     await state.clear()
-    await message.answer(f"✅ Категория «{message.text}» добавлена!", reply_markup=admin_kb())
-    await message.answer("📂 Управление категориями:", reply_markup=admin_categories_kb())
+    await message.answer(
+        f'{tg_emoji(EMOJI_SUCCESS, "✅")} Категория «{name}» добавлена!', parse_mode="HTML",
+        reply_markup=admin_kb(),
+    )
+    await message.answer(
+        f'{tg_emoji(EMOJI_CATEGORIES, "📂")} Управление категориями:', parse_mode="HTML",
+        reply_markup=admin_categories_kb(),
+    )
 
 @router.callback_query(F.data.startswith("admin_cat_"))
 async def admin_open_category(callback: types.CallbackQuery):
@@ -58,7 +83,10 @@ async def admin_open_category(callback: types.CallbackQuery):
     except (ValueError, IndexError):
         await callback.answer("Некорректная категория", show_alert=True)
         return
-    await callback.message.edit_text("📂 Товары в категории:", reply_markup=admin_category_view_kb(cat_id))
+    await callback.message.edit_text(
+        f'{tg_emoji(EMOJI_CATEGORIES, "📂")} Товары в категории:', parse_mode="HTML",
+        reply_markup=admin_category_view_kb(cat_id),
+    )
 
 @router.callback_query(F.data.startswith("admin_del_cat_"))
 async def admin_delete_category(callback: types.CallbackQuery):
@@ -69,7 +97,10 @@ async def admin_delete_category(callback: types.CallbackQuery):
         return
     delete_category(cat_id)
     await callback.answer("Категория и её товары удалены.", show_alert=True)
-    await callback.message.edit_text("📂 Управление категориями:", reply_markup=admin_categories_kb())
+    await callback.message.edit_text(
+        f'{tg_emoji(EMOJI_CATEGORIES, "📂")} Управление категориями:', parse_mode="HTML",
+        reply_markup=admin_categories_kb(),
+    )
 
 @router.callback_query(F.data.startswith("admin_del_prod_"))
 async def admin_delete_product(callback: types.CallbackQuery):
@@ -84,7 +115,10 @@ async def admin_delete_product(callback: types.CallbackQuery):
     
     delete_product(prod_id)
     await callback.answer("Товар удален.", show_alert=True)
-    await callback.message.edit_text("📂 Товары в категории:", reply_markup=admin_category_view_kb(cat_id))
+    await callback.message.edit_text(
+        f'{tg_emoji(EMOJI_CATEGORIES, "📂")} Товары в категории:', parse_mode="HTML",
+        reply_markup=admin_category_view_kb(cat_id),
+    )
 
 # ========== ДОБАВЛЕНИЕ ТОВАРА (ВНУТРИ КАТЕГОРИИ) ==========
 @router.callback_query(F.data.startswith("admin_add_prod_"))
@@ -174,11 +208,17 @@ async def add_product_stock(message: types.Message, state: FSMContext):
         data["photo_id"], data["file_id"], data["file_type"], stock
     )
     await state.clear()
-    await message.answer(f"✅ Товар «{data['name']}» добавлен!", reply_markup=admin_kb())
-    await message.answer("📂 Товары в категории:", reply_markup=admin_category_view_kb(data["cat_id"]))
+    await message.answer(
+        f'{tg_emoji(EMOJI_SUCCESS, "✅")} Товар «{html.escape(str(data["name"]))}» добавлен!',
+        parse_mode="HTML", reply_markup=admin_kb(),
+    )
+    await message.answer(
+        f'{tg_emoji(EMOJI_CATEGORIES, "📂")} Товары в категории:', parse_mode="HTML",
+        reply_markup=admin_category_view_kb(data["cat_id"]),
+    )
 
 # ========== ОСТАЛЬНЫЕ ФУНКЦИИ (БАЛАНС, РАССЫЛКА, ТИКЕТЫ) ==========
-@router.message(F.text == "💵 Выдать баланс", StateFilter("*"))
+@router.message(F.text == BTN_ADMIN_BALANCE, StateFilter("*"))
 async def admin_give_balance_start(message: types.Message, state: FSMContext):
     if message.from_user.id not in ADMIN_IDS: return
     await state.clear()
@@ -222,19 +262,25 @@ async def admin_give_balance_amount(message: types.Message, state: FSMContext):
     updated_user = get_user(target_id)
     
     await message.answer(
-        f"✅ Баланс пользователя {target_id} пополнен на {amount:.2f}$.\n"
+        f'{tg_emoji(EMOJI_SUCCESS, "✅")} Баланс пользователя {target_id} пополнен на {amount:.2f}$.\n'
         f"Новый баланс: {updated_user[2]:.2f}$",
+        parse_mode="HTML",
         reply_markup=admin_kb()
     )
     await state.clear()
-    
+
     if bot:
         try:
-            await bot.send_message(target_id, f"💰 Вам зачислен баланс: +{amount:.2f}$!\nТекущий баланс: {updated_user[2]:.2f}$")
-        except:
-            pass
+            await bot.send_message(
+                target_id,
+                f'{tg_emoji(EMOJI_WALLET, "💰")} Вам зачислен баланс: +{amount:.2f}$!\n'
+                f"Текущий баланс: {updated_user[2]:.2f}$",
+                parse_mode="HTML",
+            )
+        except Exception:
+            logging.exception("Failed to notify user %s about balance top-up", target_id)
 
-@router.message(F.text == "📢 Рассылка", StateFilter("*"))
+@router.message(F.text == BTN_ADMIN_BROADCAST, StateFilter("*"))
 async def broadcast_start(message: types.Message, state: FSMContext):
     if message.from_user.id not in ADMIN_IDS: return
     await state.clear()
@@ -245,7 +291,10 @@ async def broadcast_start(message: types.Message, state: FSMContext):
 async def broadcast_send(message: types.Message, state: FSMContext):
     await state.clear()
     users = get_all_users()
-    await message.answer(f"⏳ Начинаю фоновую рассылку для {len(users)} пользователей...", reply_markup=admin_kb())
+    await message.answer(
+        f'{tg_emoji(EMOJI_SOUND, "📢")} Начинаю фоновую рассылку для {len(users)} пользователей...',
+        parse_mode="HTML", reply_markup=admin_kb(),
+    )
     if bot:
         task = asyncio.create_task(process_broadcast(bot, message.text, message.from_user.id, users))
         from app.handlers.user import bg_tasks
@@ -265,24 +314,37 @@ async def process_broadcast(bot_instance, text, admin_id, users):
                 errors += 1
         await asyncio.sleep(0.1)
 
-    report = f"✅ <b>Рассылка завершена!</b>\n\n📨 Всего: {len(users)}\n✅ Доставлено: {success}\n🚫 Блок: {blocked}\n⚠️ Ошибки: {errors}"
+    report = (
+        f'{tg_emoji(EMOJI_SUCCESS, "✅")} <b>Рассылка завершена!</b>\n\n'
+        f'{tg_emoji(EMOJI_SOUND, "📨")} Всего: {len(users)}\n'
+        f'{tg_emoji(EMOJI_SUCCESS, "✅")} Доставлено: {success}\n'
+        f'{tg_emoji(EMOJI_WARN, "🚫")} Блок: {blocked}\n'
+        f'{tg_emoji(EMOJI_WARN, "⚠️")} Ошибки: {errors}'
+    )
     try:
         await bot_instance.send_message(admin_id, report, parse_mode="HTML")
-    except: pass
+    except Exception:
+        logging.exception("Failed to send broadcast report to admin %s", admin_id)
 
-@router.message(F.text == "🎫 Тикеты", StateFilter("*"))
+@router.message(F.text == BTN_ADMIN_TICKETS, StateFilter("*"))
 async def list_tickets(message: types.Message, state: FSMContext):
     if message.from_user.id not in ADMIN_IDS: return
     await state.clear()
     tickets = get_tickets('open')
     if not tickets:
-        await message.answer("Нет открытых тикетов.")
+        await message.answer(
+            f'{tg_emoji(EMOJI_WARN, "⚠️")} Нет открытых тикетов.', parse_mode="HTML"
+        )
         return
     for t in tickets:
         await message.answer(
-            f"🎫 Тикет #{t[0]}\nОт: {t[1]}\nСообщение: {t[2]}\nДата: {t[5][:16]}",
+            f'{tg_emoji(EMOJI_TICKETS, "🎫")} Тикет #{t[0]}\n'
+            f"От: {t[1]}\n"
+            f"Сообщение: {html.escape(str(t[2]))}\n"
+            f"Дата: {t[5][:16]}",
+            parse_mode="HTML",
             reply_markup=InlineKeyboardMarkup(inline_keyboard=[
-                [InlineKeyboardButton(text="✏️ Ответить", callback_data=f"reply_{t[0]}")]
+                [inline_button("Ответить", f"reply_{t[0]}", EMOJI_SEARCH)]
             ])
         )
 
@@ -309,18 +371,37 @@ async def reply_ticket_send(message: types.Message, state: FSMContext):
     finally:
         conn.close()
     if not row:
-        await message.answer("Тикет уже не найден.", reply_markup=admin_kb())
+        await message.answer(
+            f'{tg_emoji(EMOJI_WARN, "⚠️")} Тикет уже не найден.', parse_mode="HTML",
+            reply_markup=admin_kb(),
+        )
         await state.clear()
         return
     user_id = row[0]
     reply_ticket(ticket_id, message.text)
-    
+
     if bot:
-        await bot.send_message(user_id, f"📩 Ответ поддержки:\n\n{message.text}")
-    await message.answer("✅ Ответ отправлен.", reply_markup=admin_kb())
+        try:
+            await bot.send_message(
+                user_id,
+                f'{tg_emoji(EMOJI_SOUND, "📩")} Ответ поддержки:\n\n{html.escape(str(message.text))}',
+                parse_mode="HTML",
+            )
+        except Exception:
+            logging.exception("Failed to deliver ticket %s reply to user %s", ticket_id, user_id)
+            await message.answer(
+                f'{tg_emoji(EMOJI_WARN, "⚠️")} Тикет сохранён, но отправить ответ пользователю не удалось.',
+                parse_mode="HTML", reply_markup=admin_kb(),
+            )
+            await state.clear()
+            return
+    await message.answer(
+        f'{tg_emoji(EMOJI_SUCCESS, "✅")} Ответ отправлен.', parse_mode="HTML",
+        reply_markup=admin_kb(),
+    )
     await state.clear()
 
-@router.message(F.text == "🔙 Выйти из админки", StateFilter("*"))
+@router.message(F.text == BTN_ADMIN_EXIT, StateFilter("*"))
 async def exit_admin(message: types.Message, state: FSMContext):
     await state.clear()
     await send_main_menu(message)
